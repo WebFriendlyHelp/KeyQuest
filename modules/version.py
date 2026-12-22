@@ -9,10 +9,10 @@ same trap waiting for January.
 their own, and the copyright year is derived rather than typed.
 """
 
-__version__ = "1.28.2"
+__version__ = "1.29.0"
 
 # Stamped by tools/dev/release_bump.py --apply, so it cannot drift again.
-__release_date__ = "2026-11-12"
+__release_date__ = "2026-12-22"
 
 AUTHOR = "Casey Mathews"
 COMPANY = "Web Friendly Help LLC"

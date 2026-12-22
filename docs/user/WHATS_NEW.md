@@ -1,5 +1,14 @@
 # New in Key Quest
 
+## Tuesday December 22nd 2026
+
+Version 1.29.0
+
+- Fixed: after an update, KeyQuest now comes to the front by itself, so your screen reader reads it right away. Before, if you moved to another program while the update installed, KeyQuest opened behind that program and nothing told you it was ready.
+- New: the last page of the installer has a Start KeyQuest checkbox, already checked. Choose Finish and KeyQuest opens in front of you, even if you open something else while it loads. Clear the checkbox if you would rather start it later.
+- Fixed: if an update did not apply, KeyQuest now tells you after it has read the main menu. Before, the menu cut that message off almost at once.
+- KeyQuest only comes to the front after an update or from the installer. It does not do this when you start it any other way.
+
 ## Thursday November 12th 2026
 
 Version 1.28.2
