@@ -15,7 +15,7 @@ import pygame
 
 from modules import diagnostics, sentence_merge, update_manager
 from modules.app_paths import get_app_dir
-from modules.foreground import bring_to_front
+from modules.foreground import ComingForward, started_by_setup
 from modules.version import __version__
 
 
@@ -24,13 +24,12 @@ if TYPE_CHECKING:
 
 
 UPDATE_PERIODIC_INTERVAL_S = 4 * 3600
-# Long enough for a screen reader to begin on a window that has just arrived,
-# and ahead of the startup menu line at 1.8 seconds.
+# Long enough for a screen reader to begin on a window that has just arrived.
 HELD_MESSAGE_DELAY_S = 1.0
-# After an update restart, ask for the front this many times, this far apart.
-# Once was not enough: a program opening at the same moment stayed in front.
-FRONT_CHECKS = 5
-FRONT_CHECK_INTERVAL_S = 0.25
+# The menu line comes 1.8 seconds into a start and interrupts what is being said.
+AFTER_MENU_LINE_S = 3.5
+# Long enough to hear all of it before "Update available" can replace it.
+QUIET_AFTER_FAILURE_S = 9.0
 
 
 def bat_launcher_creationflags() -> int:
@@ -56,8 +55,10 @@ class AppUpdateController:
 
     # (when to say it, what to say): see _say_held_message.
     _held_message: tuple[float, str] | None = None
-    # (when to check next, checks left): see _stay_in_front.
-    _front_check: tuple[float, int] | None = None
+    # When the window last arrived in front of another program.
+    _arrived_at: float = 0.0
+    _quiet_until: float = 0.0
+    _coming_forward: ComingForward | None = None
 
     def __init__(self, app: "KeyQuestApp") -> None:
         self.app = app
@@ -165,10 +166,9 @@ class AppUpdateController:
         result = update_manager.check_pending_update_marker(
             get_app_dir(), __version__
         )
-        if result:
+        if started_by_setup(sys.argv) or result:
             # The user may have moved to another program while it installed.
-            self._front_check = (time.monotonic(), FRONT_CHECKS)
-            self._stay_in_front()
+            self._come_forward()
         if result == "success":
             self.app._record_update_event(
                 "Post-restart verification: update applied successfully."
@@ -179,35 +179,33 @@ class AppUpdateController:
                 f"Still running version {__version__}."
             )
             self._held_message = (
-                time.monotonic() + HELD_MESSAGE_DELAY_S,
+                time.monotonic() + AFTER_MENU_LINE_S,
                 "A recent update did not apply successfully. "
                 "KeyQuest will try again automatically, or you can "
                 "check for updates manually from the main menu.",
             )
 
-    def _stay_in_front(self) -> None:
-        """Come to the front after an update restart, for about a second.
+    def _come_forward(self) -> None:
+        def arrived() -> None:
+            self._arrived_at = time.monotonic()
+            self.app._record_update_event("Came to the front of another program.")
 
-        It stops then, so that someone who leaves on purpose is let go.
-        """
-        if not self._front_check or time.monotonic() < self._front_check[0]:
+        try:
+            window = pygame.display.get_wm_info().get("window")
+        except Exception:
+            self.app._record_update_event("No window to bring to the front.")
             return
-        left = self._front_check[1] - 1
-        in_front = bring_to_front(pygame.display.get_wm_info().get("window"))
-        if left:
-            self._front_check = (time.monotonic() + FRONT_CHECK_INTERVAL_S, left)
-            return
-        self._front_check = None
-        self.app._record_update_event(
-            f"Restarted after an update. In front: {'yes' if in_front else 'no'}."
-        )
+        self._coming_forward = ComingForward(window, arrived)
+        self._coming_forward.step()
 
     def _say_held_message(self) -> None:
         """Say a startup message once the window has been read out."""
-        if self._held_message and time.monotonic() >= self._held_message[0]:
+        due = self._arrived_at + HELD_MESSAGE_DELAY_S
+        if self._held_message and time.monotonic() >= max(self._held_message[0], due):
             text = self._held_message[1]
             self._held_message = None
-            self.app.speech.say(text, priority=True)
+            self._quiet_until = time.monotonic() + QUIET_AFTER_FAILURE_S
+            self.app.speech.say(text, priority=True, interrupt=False)
 
     def start_update_check(self, manual: bool) -> None:
         """Start a GitHub release check in the background."""
@@ -436,13 +434,15 @@ class AppUpdateController:
 
     def poll_update_work(self) -> None:
         """Process any completed update background work on the main thread."""
-        self._stay_in_front()
+        if self._coming_forward and not self._coming_forward.step():
+            self._coming_forward = None
         self._say_held_message()
         check_result = None
         download_result = None
         fallback_result = None
+        quiet = self._held_message is not None or time.monotonic() < self._quiet_until
         with self._update_lock:
-            if self._update_check_result is not None:
+            if self._update_check_result is not None and not quiet:
                 check_result = self._update_check_result
                 self._update_check_result = None
             if self._update_download_result is not None:

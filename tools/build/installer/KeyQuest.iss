@@ -100,6 +100,10 @@ Type: filesandordirs; Name: "{%TEMP}\comtypes_cache\KeyQuest-311"
 
 [Run]
 Filename: "cmd.exe"; Parameters: "/c type nul > ""{app}\.keyquest-installed"""; Flags: runhidden
+; The flag brings KeyQuest to the front (modules\foreground.py): it opens after
+; Setup has gone, when another program may already be there. skipifsilent,
+; because the in-app updater runs Setup silently and starts KeyQuest itself.
+Filename: "{app}\{#MyAppExeName}"; Parameters: "--after-setup"; Description: "Start {#MyAppName}"; Flags: nowait postinstall skipifsilent
 
 [Icons]
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"

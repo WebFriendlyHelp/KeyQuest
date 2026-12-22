@@ -4,17 +4,18 @@ Canonical handoff / current context: `docs/dev/HANDOFF.md`
 
 Note: Older entries may reference historical file layouts (e.g., `keyquest.pyw:<line>`) from before the modularization work.
 
-## 2026-12-22 - KeyQuest comes to the front after an update (not released)
+## 2026-12-22 - KeyQuest comes to the front after an update, and after Setup
 
-On branch fix/front-after-update-2026-12-22. If you moved to another program while an update installed, KeyQuest restarted behind it and the screen reader said nothing. The March 2026 fix (restarting through Start-Process) is no longer in the launchers. New `modules/foreground.py`, called from `update_controller.py` only when `pending_update.json` shows an update just restarted KeyQuest.
+If you moved to another program while an update installed, KeyQuest restarted behind it and the screen reader said nothing. The March 2026 fix (restarting through Start-Process) is no longer in the launchers. New `modules/foreground.py`, called from `update_controller.py` only when `pending_update.json` shows an update just restarted KeyQuest.
 
 1. The cause: Windows refuses the foreground to a program started by a hidden script once the user has moved to another program. With nobody touching the keyboard the app came forward by itself, which is why this looked intermittent.
 2. The method is ship-shape's (github.com/accessware/ship-shape, MIT; Paperback uses it): share input state with the foreground window's thread for the length of one SetForegroundWindow call. It lives in the newly started program and is keyed on the update marker, so it works even when an older version did the update.
-3. One attempt was not enough: a program opening at the same moment stayed in front. It asks five times over one second, then stops so that somebody who leaves on purpose is let go. This program's own dialogs count as being in front.
+3. One attempt was not enough: a program opening at the same moment stayed in front. It keeps asking for one second, then stops so that somebody who leaves on purpose is let go. It must be the window's own thread that asks: from a helper thread Windows refused 7 of 8. That accepts one small risk: a program that stops answering in the middle of the call holds this one up until it answers. This program's own dialogs count as being in front.
 4. Never call it on an ordinary start or for a background event.
-5. The "did not apply" message now waits one second, so the screen reader's window title does not cut it off.
+5. The "did not apply" message now waits until the window title and the startup menu line have been read (the menu line at 1.8 seconds cut it off in 1.28.2 too), and "Update available" waits until it has been heard.
+6. Setup's last page now has a Start KeyQuest box, checked by default. It passes `--after-setup`, which asks for the front the same way. A plain Start box was why this was dropped before: KeyQuest came forward if you waited and stayed behind if you opened anything while it loaded. `skipifsilent` keeps the in-app updater, which runs Setup silently, from starting a second copy.
 
-Windows-Test, NVDA, real keys, Notepad in front: the published 1.28.0 to 1.28.2 update stayed behind 3 of 3 (two portable, one installed). The final build came forward 6 of 6 while Notepad was opening and being typed in; earlier builds of the fix also came forward through the whole portable (2 of 2) and installed (1 of 1) update. JAWS was not tested.
+Windows-Test, NVDA, real keys, Notepad in front: the published 1.28.0 to 1.28.2 update stayed behind 3 of 3 (two portable, one installed). The final method came forward 6 of 6 when restarted by a hidden script while Notepad was being typed in. Setup: a plain Start box stayed behind 1 of 1 when Notepad was opened; with the flag 3 of 3 came forward, and 1 of 1 when nothing else was opened. Ordinary starts were never moved by this code (0 of 3). JAWS was not tested.
 
 `tests/test_launch_smoke.py` failed on every run from a virtual environment: it checked the port the instant after ending the launcher, before its child Python had gone. It now allows five seconds.
 
