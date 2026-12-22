@@ -86,9 +86,17 @@ class TestLaunchSmoke(unittest.TestCase):
             proc.kill()
             proc.wait(timeout=10)
         self.assertIsNotNone(proc.returncode, "KeyQuest is still running after kill")
-        with socket.socket() as s:
-            s.settimeout(0.5)
-            self.assertNotEqual(s.connect_ex(("127.0.0.1", port)), 0, "dev server port still open")
+        # From a virtual environment, proc is the launcher and the real Python is
+        # its child, which Windows ends a moment later. A copy that stays fails.
+        deadline = time.monotonic() + 5
+        while True:
+            with socket.socket() as s:
+                s.settimeout(0.5)
+                answer = s.connect_ex(("127.0.0.1", port))
+            if answer != 0 or time.monotonic() > deadline:
+                break
+            time.sleep(0.1)
+        self.assertNotEqual(answer, 0, "dev server port still open")
 
         first = entries[0]
         self.assertEqual(first["i"], 0)

@@ -4,6 +4,20 @@ Canonical handoff / current context: `docs/dev/HANDOFF.md`
 
 Note: Older entries may reference historical file layouts (e.g., `keyquest.pyw:<line>`) from before the modularization work.
 
+## 2026-12-22 - KeyQuest comes to the front after an update (not released)
+
+On branch fix/front-after-update-2026-12-22. If you moved to another program while an update installed, KeyQuest restarted behind it and the screen reader said nothing. The March 2026 fix (restarting through Start-Process) is no longer in the launchers. New `modules/foreground.py`, called from `update_controller.py` only when `pending_update.json` shows an update just restarted KeyQuest.
+
+1. The cause: Windows refuses the foreground to a program started by a hidden script once the user has moved to another program. With nobody touching the keyboard the app came forward by itself, which is why this looked intermittent.
+2. The method is ship-shape's (github.com/accessware/ship-shape, MIT; Paperback uses it): share input state with the foreground window's thread for the length of one SetForegroundWindow call. It lives in the newly started program and is keyed on the update marker, so it works even when an older version did the update.
+3. One attempt was not enough: a program opening at the same moment stayed in front. It asks five times over one second, then stops so that somebody who leaves on purpose is let go. This program's own dialogs count as being in front.
+4. Never call it on an ordinary start or for a background event.
+5. The "did not apply" message now waits one second, so the screen reader's window title does not cut it off.
+
+Windows-Test, NVDA, real keys, Notepad in front: the published 1.28.0 to 1.28.2 update stayed behind 3 of 3 (two portable, one installed). The final build came forward 6 of 6 while Notepad was opening and being typed in; earlier builds of the fix also came forward through the whole portable (2 of 2) and installed (1 of 1) update. JAWS was not tested.
+
+`tests/test_launch_smoke.py` failed on every run from a virtual environment: it checked the port the instant after ending the launcher, before its child Python had gone. It now allows five seconds.
+
 ## 2026-11-12 - Shipped as v1.28.2, not v1.28.1
 
 Everything below marked "prepared for v1.28.1" ships as v1.28.2. The v1.28.1 tag stays on 140823e, the build whose release.yml run crashed; no v1.28.1 release was published. The repo pre-push hook refuses tag deletes and moves, so the number moved instead of the tag.

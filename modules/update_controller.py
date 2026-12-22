@@ -15,6 +15,7 @@ import pygame
 
 from modules import diagnostics, sentence_merge, update_manager
 from modules.app_paths import get_app_dir
+from modules.foreground import bring_to_front
 from modules.version import __version__
 
 
@@ -23,6 +24,13 @@ if TYPE_CHECKING:
 
 
 UPDATE_PERIODIC_INTERVAL_S = 4 * 3600
+# Long enough for a screen reader to begin on a window that has just arrived,
+# and ahead of the startup menu line at 1.8 seconds.
+HELD_MESSAGE_DELAY_S = 1.0
+# After an update restart, ask for the front this many times, this far apart.
+# Once was not enough: a program opening at the same moment stayed in front.
+FRONT_CHECKS = 5
+FRONT_CHECK_INTERVAL_S = 0.25
 
 
 def bat_launcher_creationflags() -> int:
@@ -45,6 +53,11 @@ def bat_launcher_creationflags() -> int:
 
 class AppUpdateController:
     """Own the background update workflow for the running app."""
+
+    # (when to say it, what to say): see _say_held_message.
+    _held_message: tuple[float, str] | None = None
+    # (when to check next, checks left): see _stay_in_front.
+    _front_check: tuple[float, int] | None = None
 
     def __init__(self, app: "KeyQuestApp") -> None:
         self.app = app
@@ -152,6 +165,10 @@ class AppUpdateController:
         result = update_manager.check_pending_update_marker(
             get_app_dir(), __version__
         )
+        if result:
+            # The user may have moved to another program while it installed.
+            self._front_check = (time.monotonic(), FRONT_CHECKS)
+            self._stay_in_front()
         if result == "success":
             self.app._record_update_event(
                 "Post-restart verification: update applied successfully."
@@ -161,12 +178,36 @@ class AppUpdateController:
                 f"Post-restart verification: update did NOT apply. "
                 f"Still running version {__version__}."
             )
-            self.app.speech.say(
+            self._held_message = (
+                time.monotonic() + HELD_MESSAGE_DELAY_S,
                 "A recent update did not apply successfully. "
                 "KeyQuest will try again automatically, or you can "
                 "check for updates manually from the main menu.",
-                priority=True,
             )
+
+    def _stay_in_front(self) -> None:
+        """Come to the front after an update restart, for about a second.
+
+        It stops then, so that someone who leaves on purpose is let go.
+        """
+        if not self._front_check or time.monotonic() < self._front_check[0]:
+            return
+        left = self._front_check[1] - 1
+        in_front = bring_to_front(pygame.display.get_wm_info().get("window"))
+        if left:
+            self._front_check = (time.monotonic() + FRONT_CHECK_INTERVAL_S, left)
+            return
+        self._front_check = None
+        self.app._record_update_event(
+            f"Restarted after an update. In front: {'yes' if in_front else 'no'}."
+        )
+
+    def _say_held_message(self) -> None:
+        """Say a startup message once the window has been read out."""
+        if self._held_message and time.monotonic() >= self._held_message[0]:
+            text = self._held_message[1]
+            self._held_message = None
+            self.app.speech.say(text, priority=True)
 
     def start_update_check(self, manual: bool) -> None:
         """Start a GitHub release check in the background."""
@@ -395,6 +436,8 @@ class AppUpdateController:
 
     def poll_update_work(self) -> None:
         """Process any completed update background work on the main thread."""
+        self._stay_in_front()
+        self._say_held_message()
         check_result = None
         download_result = None
         fallback_result = None
